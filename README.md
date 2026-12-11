@@ -173,13 +173,28 @@ Response timestamps are Unix **seconds** in UTC, or `null`. Convert them to the 
 
 ## Usage limits and errors
 
+A key may have a start time, an expiry, a total request allowance, and separate minute, hour, and day limits. A plan can also allow unlimited duration, requests, or both. The [key usage page](https://api.exchanger.sy/en/usage) shows your status and remaining allowance without consuming API quota. Submit the key through the form.
 
-## Further information
+When a limit applies, responses include `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Time windows also include `X-RateLimit-Reset` as a Unix timestamp in seconds. When you reach a limit, the API returns `429`. Time-based limits also return `Retry-After` in seconds. Keys without limits may have no rate-limit headers.
 
-- [English API documentation](https://api.exchanger.sy/en/docs)
-- [التوثيق بالعربية](https://api.exchanger.sy/ar/docs)
-- [Developer console](https://api.exchanger.sy/console?lang=en)
-- [Telegram support](https://t.me/api365)
+| HTTP | Meaning |
+| --- | --- |
+| `400` | Invalid query parameters |
+| `401` | Missing or invalid API key |
+| `403` | Disabled, not-yet-active, or expired key |
+| `404` | Unknown endpoint or item |
+| `405` | Unsupported HTTP method |
+| `429` | Request allowance reached |
+| `500` | Internal processing error |
+| `503` | Required price data or the service is unavailable |
+
+Error responses include an `error.code` and an `error.message`.
+
+```json
+{"error":{"code":"quota_exceeded","message":"API key request limit exceeded"}}
+```
+
+Check the HTTP status first, then `error.code` for the specific reason. An authorized `GET` to a supported endpoint consumes quota even if the parameters are invalid or the item is missing. Unsupported routes and methods, invalid or inactive keys, and requests rejected by quota limits consume no allowance.
 
 ## Further information
 
