@@ -1,6 +1,6 @@
 # SYRRates-API | Exchanger API
 
-Exchange rates against the Syrian pound, available through a clear, read-only JSON API. Exchanger API provides Damascus currency rates, gold karat prices, and selected energy prices in one interface for websites, applications, and data services.
+Exchanger API provides Damascus exchange rates, local and international gold, silver, and selected energy prices through a read-only JSON API.
 
 **Base URL:** `https://api.exchanger.sy`  
 **Website:** [English](https://api.exchanger.sy/en) · [العربية](https://api.exchanger.sy/ar)  
@@ -9,10 +9,11 @@ Exchange rates against the Syrian pound, available through a clear, read-only JS
 ## What you can access
 
 - Currency buy and sell rates against the Syrian pound, including a single currency by code or the complete available list.
-- Gold buy and sell prices by karat.
+- Local gold buy and sell prices by karat, plus international spot and karat prices in USD.
+- Silver prices per troy ounce and gram in USD, plus buy and sell prices per gram in Damascus in SYP.
 - Energy prices in both Syrian pounds and US dollars.
 - Historical changes for a currency or gold karat, with a date range and pagination.
-- A combined endpoint for the currently available currency, gold, and energy data.
+- A combined endpoint for currencies, gold, silver, and energy.
 
 The website presents a small selection of rates. The API provides the full set of currently visible and priced items. The available currency and gold codes may change; use their collection endpoints or the [live code list](https://api.exchanger.sy/en/docs#available) to discover them.
 
@@ -52,16 +53,18 @@ curl 'https://api.exchanger.sy/api/v1/currencies/USD?denomination=new' \
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/v1/rates` | Currencies, gold karats, and energy items in one response |
+| `GET /api/v1/rates` | Currencies, local and international gold, silver, and energy |
 | `GET /api/v1/currencies` | All available currencies |
 | `GET /api/v1/currencies/{CODE}` | One currency, such as `USD` |
 | `GET /api/v1/gold` | All available gold karats |
 | `GET /api/v1/gold/{KARAT}` | One karat, such as `21K` |
+| `GET /api/v1/gold/international` | Gold spot price per troy ounce and karat prices in USD |
+| `GET /api/v1/silver` | Silver spot prices in USD and Damascus buy and sell prices per gram in SYP |
 | `GET /api/v1/energy` | All available energy items |
 | `GET /api/v1/energy/{CODE}` | One energy item, such as `GAS95` |
 | `GET /api/v1/history` | Accepted changes for one currency or gold karat |
 
-Collection endpoints return arrays in `data`. A single-item endpoint returns an object. The combined `/rates` endpoint returns a `data` object with `currencies`, `gold`, and `energy` arrays. A hidden item is not listed; a request for its code returns `404`.
+Collection endpoints return arrays in `data`. A single-item endpoint returns an object. The combined `/rates` response includes `data.currencies`, `data.gold`, and `data.energy` arrays and the `data.gold_international` and `data.silver` snapshots. A request for a hidden item returns `404`.
 
 Every endpoint accepts the optional `denomination` query parameter, including `/history`. It controls the SYP values in that response only; see [Display units and timestamps](#display-units-and-timestamps).
 
@@ -94,6 +97,25 @@ A currency response has this structure. Values shown here illustrate the format 
 ```
 
 Gold items use the same price fields with `"type": "gold"`. `buy` and `sell` are decimal **strings**, so applications should parse them with a decimal type where exact arithmetic matters. `status` can be `fresh` or `cached`; a cached item retains its last accepted price. `accepted_at` identifies when that price was accepted. A time field can be `null` when no time is available.
+
+### International gold and silver
+
+```bash
+curl 'https://api.exchanger.sy/api/v1/gold/international' \
+  -H 'X-API-Key: syp_YOUR_KEY'
+
+curl 'https://api.exchanger.sy/api/v1/silver?denomination=new' \
+  -H 'X-API-Key: syp_YOUR_KEY'
+```
+
+| Endpoint | Response fields |
+| --- | --- |
+| `/api/v1/gold/international` | `data.spot_price.price_usd` is the USD price per troy ounce. Each item in `data.karats` includes the karat, buy and sell prices per gram, `price_per_gram`, and `price_per_ounce` in USD. |
+| `/api/v1/silver` | `data.usd` provides `price_per_ounce` and `price_per_gram`. `data.damascus` provides `buy` and `sell` per gram in SYP. |
+
+USD price fields are JSON numbers. Damascus silver price fields in SYP are decimal strings in the requested denomination. Both snapshots expose `source_updated_at` and `accepted_at` in Unix seconds and a `status` of `fresh` or `cached`. A failed refresh leaves the last accepted snapshot available with `status: "cached"`.
+
+Before any price is available for a metal, its standalone endpoint returns `503` with `no_prices`. Its corresponding field in a successful aggregate response is `null`.
 
 ### Energy prices
 
@@ -138,7 +160,7 @@ Choose how SYP amounts are displayed with an optional query parameter:
 | `denomination=old` | Old Syrian pounds |
 | `denomination=new` | New Syrian pounds; the old-pound amount divided by 100 |
 
-This applies to currency and gold `buy`/`sell` values, energy `price_syp`, and historical prices. It does not change USD amounts. `meta.denomination` reports the unit actually used, including when the parameter is omitted. The administrator sets decimal precision from `0` to `6`, reported as `meta.round`; requests cannot override it.
+This applies to currency and local gold `buy`/`sell`, energy `price_syp`, Damascus silver prices, and historical prices. USD prices retain their original units. `meta.denomination` reports the effective unit and `meta.round` reports the administrator's SYP decimal precision from `0` to `6`.
 
 The parameter name `Denomination` is also accepted. Send it only once, using either spelling, with exactly `old` or `new`. An invalid or duplicate value returns `400`.
 
@@ -151,28 +173,13 @@ Response timestamps are Unix **seconds** in UTC, or `null`. Convert them to the 
 
 ## Usage limits and errors
 
-A key may have a start time, expiry, total request allowance, and independent minute, hour, and day limits. A plan can also allow unlimited duration, requests, or both. The [key usage page](https://api.exchanger.sy/en/usage) shows status and remaining allowance without consuming API quota; submit the key through its form, never in a URL.
 
-When a limit applies, responses include `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A timed limit also includes `X-RateLimit-Reset` as Unix seconds. If a limit is reached, the API returns `429`; timed limits include `Retry-After` in seconds. Unlimited keys may have no rate-limit headers.
+## Further information
 
-| HTTP | Meaning |
-| --- | --- |
-| `400` | Invalid query parameters |
-| `401` | Missing or invalid API key |
-| `403` | Disabled, not-yet-active, or expired key |
-| `404` | Unknown endpoint or item |
-| `405` | Unsupported HTTP method |
-| `429` | Request allowance reached |
-| `500` | Internal processing error |
-| `503` | Required price data is not available |
-
-Errors use a consistent JSON envelope:
-
-```json
-{"error":{"code":"quota_exceeded","message":"API key request limit exceeded"}}
-```
-
-Use the HTTP status first, then `error.code` for application-specific handling. A valid authenticated request counts toward the key's allowance even if the requested path or parameters produce an error. Invalid or inactive keys and quota-rejected requests do not consume the allowance.
+- [English API documentation](https://api.exchanger.sy/en/docs)
+- [التوثيق بالعربية](https://api.exchanger.sy/ar/docs)
+- [Developer console](https://api.exchanger.sy/console?lang=en)
+- [Telegram support](https://t.me/api365)
 
 ## Further information
 
